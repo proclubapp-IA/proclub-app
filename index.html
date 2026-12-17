@@ -484,6 +484,13 @@ async function init(){
   ['mkt','prog','fotos'].forEach(function(k){try{const x=localStorage.getItem('pc_'+k);if(x){if(k==='mkt')campanas=JSON.parse(x);else if(k==='prog')progresos=JSON.parse(x);else if(k==='fotos')fotos=JSON.parse(x);}}catch(e){}});
     try{costos=await sbG('costos','order=id.desc')||[];}catch(e){console.warn('costos:',e);try{const xc=localStorage.getItem('pc_costos');if(xc)costos=JSON.parse(xc);}catch(e2){}}
   try{cobrosPend=await sbG('cobros_pendientes','order=fecha_venc.asc')||[];}catch(e2){console.warn('cobros:',e2);}
+  try{inversiones=await sbG('inversiones','order=id.desc')||[];
+    var invOld=[];try{invOld=JSON.parse(localStorage.getItem('pc_inv')||'[]');}catch(e4){}
+    if(!inversiones.length&&invOld.length){
+      for(var iq=0;iq<invOld.length;iq++){var io=invOld[iq];try{await sbP('inversiones',{descripcion:io.descripcion,valor:io.valor,fecha:io.fecha||null,categoria:io.categoria||null});}catch(e5){}}
+      inversiones=await sbG('inversiones','order=id.desc')||[];
+    }
+  }catch(e3){console.warn('inversiones:',e3);try{inversiones=JSON.parse(localStorage.getItem('pc_inv')||'[]');}catch(e6){inversiones=[];}}
   }catch(e){console.warn('Init:',e);}
   showS('s-login');
 }
@@ -611,6 +618,10 @@ function renderDash(){
   if(!breakH)breakH='<div class="empty" style="padding:10px">Sin pagos este mes</div>';
   breakH+='<div class="fin-row" style="border-top:2px solid var(--border2);padding-top:8px"><div class="fin-l" style="font-weight:700">Total cobrado</div><div class="fin-v c-green" style="font-size:16px">'+fmtM(cobradoTotal)+'</div></div>';
 
+  var tkCP=act.filter(function(a){return a.precio;});
+  var tkPP=tkCP.filter(function(a){return a.modal==='presencial';});
+  var tkGen=Math.round(tkCP.reduce(function(s,a){return s+Number(a.precio);},0)/(tkCP.length||1));
+  var tkPre=Math.round(tkPP.reduce(function(s,a){return s+Number(a.precio);},0)/(tkPP.length||1));
   // Ultimos pagos del mes
   var recH='';
   pagosMes.slice(0,4).forEach(function(pg){
@@ -639,7 +650,7 @@ function renderDash(){
     +'<div class="stat"><div class="sl">Mujeres activas</div><div class="sv" style="color:#f472b6">'+act.filter(function(a){return a.sexo==="Femenino";}).length+'</div><div style="font-size:10px;color:var(--text3)">'+Math.round(act.filter(function(a){return a.sexo==="Femenino";}).length/(act.length||1)*100)+'% del total</div></div>'
     +'<div class="stat"><div class="sl">Hombres activos</div><div class="sv" style="color:#60a5fa">'+act.filter(function(a){return a.sexo==="Masculino";}).length+'</div><div style="font-size:10px;color:var(--text3)">'+Math.round(act.filter(function(a){return a.sexo==="Masculino";}).length/(act.length||1)*100)+'% del total</div></div>'
     +'<div class="stat" style="cursor:pointer" onclick="abrirSinSexo()"><div class="sl">Sin dato &#128270;</div><div class="sv c-text3">'+act.filter(function(a){return !a.sexo||a.sexo==="";}).length+'</div><div style="font-size:10px;color:var(--text3)">toca para asignar</div></div>'
-    +'<div class="stat"><div class="sl">Ticket prom.</div><div class="sv c-gold" style="font-size:13px">'+fmtM(Math.round(act.filter(function(a){return a.precio;}).reduce(function(s,a){return s+Number(a.precio);},0)/(act.filter(function(a){return a.precio;}).length||1)))+'</div></div>'
+    +'<div class="stat"><div class="sl">Ticket prom. presencial</div><div class="sv c-gold" style="font-size:13px">'+fmtM(tkPre)+'</div><div style="font-size:10px;color:var(--text3)">General: '+fmtM(tkGen)+'</div></div>'
     +'</div>'
     +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">'
     +'<div class="card"><div class="card-body"><div class="sec" style="margin:0 0 10px">Cobrado por modalidad</div>'+breakH+'</div></div>'
@@ -971,9 +982,16 @@ async function elimCosto(){
 }
 function saveInv(){try{localStorage.setItem('pc_inv',JSON.stringify(inversiones));}catch(e){}}
 function openInv(){editIid=null;$('minv-t').textContent='Nueva inversion';$('btn-di').style.display='none';$('inv-n').value='';$('inv-v').value='';$('inv-f').value=new Date().toISOString().split('T')[0];$('inv-cat').value='equipamiento';openM('m-inv');}
-function editInv(id){editIid=id;const inv=inversiones.find(function(x){return x.id===id;});if(!inv)return;$('minv-t').textContent='Editar inversion';$('btn-di').style.display='flex';$('inv-n').value=inv.descripcion;$('inv-v').value=inv.valor;$('inv-f').value=inv.fecha||'';$('inv-cat').value=inv.categoria;openM('m-inv');}
-function guardarInv(){const desc=($('inv-n').value||'').trim(),valor=parseFloat($('inv-v').value);if(!desc||!valor){toast('Descripcion y monto son obligatorios','err');return;}if(editIid){const i=inversiones.findIndex(function(x){return x.id===editIid;});if(i>-1)inversiones[i]=Object.assign({},inversiones[i],{descripcion:desc,valor:valor,fecha:$('inv-f').value,categoria:$('inv-cat').value});}else inversiones.push({id:'i'+Date.now(),descripcion:desc,valor:valor,fecha:$('inv-f').value,categoria:$('inv-cat').value});saveInv();closeM('m-inv');renderFinanzas();toast('Inversion guardada');}
-function elimInv(){if(!confirm('Eliminar?'))return;inversiones=inversiones.filter(function(x){return x.id!==editIid;});saveInv();closeM('m-inv');renderFinanzas();toast('Eliminada');}
+function editInv(id){editIid=id;const inv=inversiones.find(function(x){return String(x.id)===String(id);});if(!inv)return;$('minv-t').textContent='Editar inversion';$('btn-di').style.display='flex';$('inv-n').value=inv.descripcion;$('inv-v').value=inv.valor;$('inv-f').value=inv.fecha||'';$('inv-cat').value=inv.categoria;openM('m-inv');}
+async function guardarInv(){const desc=($('inv-n').value||'').trim(),valor=parseFloat($('inv-v').value);if(!desc||!valor){toast('Descripcion y monto son obligatorios','err');return;}
+  var body={descripcion:desc,valor:valor,fecha:$('inv-f').value||null,categoria:$('inv-cat').value};
+  try{
+    if(editIid){var r=await sbU('inversiones',editIid,body);var i=inversiones.findIndex(function(x){return String(x.id)===String(editIid);});if(i>-1)inversiones[i]=Object.assign({},inversiones[i],body);}
+    else{var r2=await sbP('inversiones',body);inversiones.unshift(r2&&r2[0]?r2[0]:Object.assign({id:'i'+Date.now()},body));}
+    saveInv();closeM('m-inv');renderFinanzas();toast('Inversion guardada');
+  }catch(e){console.warn(e);toast('Error al guardar en la nube','err');}
+}
+async function elimInv(){if(!confirm('Eliminar?'))return;try{await sbD('inversiones',editIid);inversiones=inversiones.filter(function(x){return String(x.id)!==String(editIid);});saveInv();closeM('m-inv');renderFinanzas();toast('Eliminada');}catch(e){toast('Error al eliminar','err');}}
 function renderPromos(){
   var h='';
   if(promos.length){promos.forEach(function(p){h+='<div class="prc"><div class="prc-top"><div class="prc-n">'+p.nombre+'</div><div class="prc-p">'+fmtM(p.precio)+'</div></div><div class="prc-d">'+(p.desc_texto||'')+'</div><div class="prc-s">Ventas: <span>'+p.ventas+'</span> - Recaudado: <span>'+fmtM(p.ventas*Number(p.precio))+'</span></div><div class="prc-a"><button class="btn sm grn" onclick="addVenta('+p.id+')">+ Venta</button><button class="btn sm red" onclick="elimPromo('+p.id+')" style="margin-left:auto">Eliminar</button></div></div>';});}else{h='<div class="empty">Sin promociones</div>';}

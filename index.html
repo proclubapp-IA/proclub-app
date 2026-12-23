@@ -757,6 +757,9 @@ function renovarAlumno(id){
     +'<button class="btn sm pri" id="ren-save">Renovar y registrar pago</button>'
     +'</div></div>';
   document.body.appendChild(div);
+  document.getElementById('ren-mes').value=String(hoy.getMonth()+1);
+  document.getElementById('ren-dia').value=String(hoy.getDate());
+  document.getElementById('ren-ano').value=String(hoy.getFullYear());
   document.getElementById('ren-x').onclick=function(){div.remove();};
   document.getElementById('ren-cancel').onclick=function(){div.remove();};
   document.getElementById('ren-save').onclick=async function(){
@@ -870,13 +873,137 @@ async function guardarAlumno(){
 }
 async function darBaja(){if(!confirm('Dar de baja?'))return;try{await sbU('alumnos',editId,{estado:'inactivo'});const a=alumnos.find(function(x){return x.id===editId;});if(a)a.estado='inactivo';toast('Dado de baja');closeM('m-a');renderAlumnos();}catch(e){toast('Error','err');}}
 async function eliminarAlumno(){if(!confirm('Eliminar definitivamente?'))return;try{await sbD('alumnos',editId);alumnos=alumnos.filter(function(x){return x.id!==editId;});toast('Eliminado');closeM('m-a');renderAlumnos();if(curTab==='d')renderDash();}catch(e){toast('Error','err');}}
+var pgSel={};
+var PG_MESES=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+function pgMesOpts(sel){var h='';for(var i=0;i<12;i++){h+='<option value="'+(i+1)+'"'+((i+1)===sel?' selected':'')+'>'+PG_MESES[i]+'</option>';}return h;}
+function pgAnoOpts(sel){var h='';for(var y=2025;y<=2027;y++){h+='<option value="'+y+'"'+(y===sel?' selected':'')+'>'+y+'</option>';}return h;}
 function renderPagos(){
-  const fa=($('f-apago')||{value:''}).value;const faid=parseInt(fa)||null;
-  const selOpts='<option value="">Todos</option>'+alumnos.map(function(a){return '<option value="'+a.id+'"'+(faid===a.id?' selected':'')+'>'+a.nombre+'</option>';}).join('');
-  var listH='';
-  const list=faid?pagos.filter(function(p){return p.aid===faid;}):pagos;
-  if(list.length){list.forEach(function(pg){const a=alumnos.find(function(x){return x.id===pg.aid;});listH+='<div class="pgc"><div class="pg-av">'+(a?ini(a.nombre):'?')+'</div><div class="pg-i"><div class="pg-n">'+(a?a.nombre:'--')+'</div><div class="pg-s">'+fd(pg.fecha)+' - '+(pg.concepto||'Pago')+'</div></div><div class="pg-r"><div class="pg-m">'+fmtM(pg.monto)+'</div><button class="btn xs red" onclick="elimPago('+pg.id+')">Eliminar</button></div></div>';});}else{listH='<div class="empty">Sin pagos</div>';}
-  $('tab-p').innerHTML='<div class="toolbar"><select class="ssel" id="f-apago" style="flex:1;height:36px" onchange="renderPagos()">'+selOpts+'</select><button class="btn sm pri" onclick="openPago()">+ Pago</button></div>'+listH;
+  var tab=$('tab-p');
+  var hoy=new Date();
+  if(!$('pg-list')){
+    pgSel={};
+    tab.innerHTML='<div class="toolbar"><input class="srch" id="srch-pg" type="text" placeholder="Buscar alumno o concepto..." style="flex:1"><button class="btn sm pri" id="pg-new">+ Pago</button></div>'
+      +'<div class="toolbar"><select class="ssel" id="f-apago" style="flex:1;height:36px"></select><select class="ssel" id="f-mpago" style="flex:1;height:36px"></select></div>'
+      +'<div id="pg-info" style="font-size:12px;color:var(--text2);margin:2px 2px 8px"></div>'
+      +'<div class="card" style="margin-bottom:10px"><div class="card-body">'
+      +'<div style="font-size:12px;color:var(--text2);margin-bottom:8px">Corregir fecha de varios pagos: tildalos y elegi el mes correcto</div>'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">'
+      +'<select id="pg-bm" style="flex:1;min-width:100px">'+pgMesOpts(hoy.getMonth()+1)+'</select>'
+      +'<select id="pg-ba" style="width:90px">'+pgAnoOpts(hoy.getFullYear())+'</select>'
+      +'<button class="btn sm sec" id="pg-all">Tildar todos</button>'
+      +'<button class="btn sm sec" id="pg-none">Limpiar</button>'
+      +'<button class="btn sm pri" id="pg-move">Mover</button>'
+      +'</div></div></div>'
+      +'<div id="pg-list"></div>';
+    $('srch-pg').addEventListener('input',pgList);
+    $('f-apago').addEventListener('change',pgList);
+    $('f-mpago').addEventListener('change',pgList);
+    $('pg-new').addEventListener('click',openPago);
+    $('pg-all').addEventListener('click',pgTildarTodos);
+    $('pg-none').addEventListener('click',function(){pgSel={};pgList();});
+    $('pg-move').addEventListener('click',pgMover);
+    $('pg-list').addEventListener('click',pgClick);
+  }
+  var fa=$('f-apago').value;
+  var selOpts='<option value="">Todos los alumnos</option>'+alumnos.map(function(a){return '<option value="'+a.id+'">'+a.nombre+'</option>';}).join('');
+  $('f-apago').innerHTML=selOpts;$('f-apago').value=fa;
+  var fm=$('f-mpago').value;
+  var ms={};pagos.forEach(function(x){if(x.fecha){ms[x.fecha.slice(0,7)]=1;}});
+  var keys=Object.keys(ms).sort().reverse();
+  var mo='<option value="">Todos los meses</option>';
+  keys.forEach(function(k){var pr=k.split('-');mo+='<option value="'+k+'">'+PG_MESES[parseInt(pr[1])-1]+' '+pr[0]+'</option>';});
+  $('f-mpago').innerHTML=mo;$('f-mpago').value=fm;
+  pgList();
+}
+function pgFiltrados(){
+  var q=($('srch-pg').value||'').toLowerCase().trim();
+  var fa=parseInt($('f-apago').value)||null;
+  var fm=$('f-mpago').value;
+  return pagos.filter(function(p){
+    if(fa&&p.aid!==fa)return false;
+    if(fm&&(p.fecha||'').slice(0,7)!==fm)return false;
+    if(q){var a=alumnos.find(function(x){return x.id===p.aid;});var nom=a?a.nombre.toLowerCase():'';var con=(p.concepto||'').toLowerCase();if(nom.indexOf(q)<0&&con.indexOf(q)<0)return false;}
+    return true;
+  });
+}
+function pgList(){
+  var list=pgFiltrados();
+  var tot=list.reduce(function(s,p){return s+Number(p.monto||0);},0);
+  $('pg-info').textContent=list.length+' pagos - Total '+fmtM(tot)+(list.length>150?' (mostrando los primeros 150)':'')+' - Tildados: '+Object.keys(pgSel).length;
+  var h='';
+  list.slice(0,150).forEach(function(pg){
+    var a=alumnos.find(function(x){return x.id===pg.aid;});
+    var nom=a?a.nombre:(pg.tipo==='patin'?'Patin':'--');
+    var carg=pg.created_at?' - cargado '+pg.created_at.slice(0,10).split('-').reverse().join('/'):'';
+    h+='<div class="pgc"><div style="padding:0 8px 0 2px"><input type="checkbox" data-pg="'+pg.id+'"'+(pgSel[pg.id]?' checked':'')+' style="width:20px;height:20px"></div>'
+      +'<div class="pg-i"><div class="pg-n">'+nom+'</div><div class="pg-s">'+fd(pg.fecha)+' - '+(pg.concepto||'Pago')+'</div>'+(carg?'<div style="font-size:10px;color:var(--text3)">'+carg.slice(3)+'</div>':'')+'</div>'
+      +'<div class="pg-r"><div class="pg-m">'+fmtM(pg.monto)+'</div><div style="display:flex;gap:4px"><button class="btn xs sec" data-ed="'+pg.id+'">Editar</button><button class="btn xs red" data-del="'+pg.id+'">Eliminar</button></div></div></div>';
+  });
+  $('pg-list').innerHTML=h||'<div class="empty">Sin pagos</div>';
+}
+function pgTildarTodos(){pgFiltrados().slice(0,150).forEach(function(p){pgSel[p.id]=true;});pgList();}
+function pgClick(e){
+  var t=e.target;
+  if(t.dataset&&t.dataset.pg){if(t.checked){pgSel[t.dataset.pg]=true;}else{delete pgSel[t.dataset.pg];}
+    $('pg-info').textContent=$('pg-info').textContent.replace(/Tildados: \d+/,'Tildados: '+Object.keys(pgSel).length);return;}
+  if(t.dataset&&t.dataset.ed){pgEditar(parseInt(t.dataset.ed));return;}
+  if(t.dataset&&t.dataset.del){elimPago(parseInt(t.dataset.del));return;}
+}
+async function pgMover(){
+  var ids=Object.keys(pgSel);
+  if(!ids.length){toast('Tilda primero los pagos a mover','err');return;}
+  var mes=parseInt($('pg-bm').value),ano=parseInt($('pg-ba').value);
+  if(!confirm('Mover '+ids.length+' pagos a '+PG_MESES[mes-1]+' '+ano+'? (se conserva el dia de cada pago)'))return;
+  var ult=new Date(ano,mes,0).getDate();
+  var ok=0,mal=0;
+  for(var i=0;i<ids.length;i++){
+    var id=parseInt(ids[i]);
+    var pg=pagos.find(function(x){return x.id===id;});
+    if(!pg){continue;}
+    var dia=Math.min(parseInt((pg.fecha||'').slice(8,10))||1,ult);
+    var fecha=ano+'-'+String(mes).padStart(2,'0')+'-'+String(dia).padStart(2,'0');
+    try{await sbU('pagos',id,{fecha:fecha});pg.fecha=fecha;ok++;}catch(e){mal++;}
+  }
+  pgSel={};
+  renderPagos();
+  if(curTab==='d')renderDash();
+  toast(ok+' pagos movidos'+(mal?' ('+mal+' con error)':''),mal?'err':'ok');
+}
+function pgEditar(id){
+  var pg=pagos.find(function(x){return x.id===id;});
+  if(!pg)return;
+  var a=alumnos.find(function(x){return x.id===pg.aid;});
+  var old=document.getElementById('m-editpago');if(old)old.remove();
+  var pr=(pg.fecha||'').split('-');
+  var div=document.createElement('div');
+  div.className='overlay on';div.id='m-editpago';
+  div.innerHTML='<div class="modal"><div class="mh"><h2>Editar pago</h2><button class="btn sm sec" id="ep-x">&#x2715;</button></div>'
+    +'<div class="mb s1"><div style="font-size:13px;color:var(--text2);margin-bottom:10px">'+(a?a.nombre:'--')+'</div>'
+    +'<div class="field"><label>Dia del pago</label><input id="ep-dia" type="number" min="1" max="31" inputmode="numeric" style="width:70px;padding:8px;background:var(--bg3);border:1px solid var(--border2);border-radius:8px;color:var(--text);font-size:15px;font-family:inherit;outline:none"></div>'
+    +'<div class="field"><label>Mes del pago</label><select id="ep-mes">'+pgMesOpts(parseInt(pr[1])||1)+'</select></div>'
+    +'<div class="field"><label>Año del pago</label><select id="ep-ano">'+pgAnoOpts(parseInt(pr[0])||2026)+'</select></div>'
+    +'<div class="field"><label>Monto ($)</label><input id="ep-monto" type="number" inputmode="numeric"></div>'
+    +'<div class="field"><label>Concepto</label><input id="ep-conc" type="text"></div></div>'
+    +'<div class="mf"><button class="btn sm sec" id="ep-cancel">Cancelar</button><button class="btn sm pri" id="ep-save">Guardar cambios</button></div></div>';
+  document.body.appendChild(div);
+  $('ep-dia').value=String(parseInt(pr[2])||1);
+  $('ep-monto').value=pg.monto;
+  $('ep-conc').value=pg.concepto||'';
+  $('ep-x').onclick=function(){div.remove();};
+  $('ep-cancel').onclick=function(){div.remove();};
+  div.onclick=function(e){if(e.target===div)div.remove();};
+  $('ep-save').onclick=async function(){
+    var dia=parseInt($('ep-dia').value)||0,mes=parseInt($('ep-mes').value),ano=parseInt($('ep-ano').value);
+    var monto=parseFloat($('ep-monto').value);
+    if(!dia||dia<1||dia>31||!monto){toast('Revisa dia y monto','err');return;}
+    var fecha=ano+'-'+String(mes).padStart(2,'0')+'-'+String(dia).padStart(2,'0');
+    var conc=($('ep-conc').value||'').trim()||'Pago';
+    try{
+      await sbU('pagos',id,{fecha:fecha,monto:monto,concepto:conc});
+      pg.fecha=fecha;pg.monto=monto;pg.concepto=conc;
+      div.remove();renderPagos();if(curTab==='d')renderDash();toast('Pago actualizado');
+    }catch(e){toast('Error al guardar','err');}
+  };
 }
 function openPago(){$('pm-a').innerHTML=alumnos.map(function(a){return '<option value="'+a.id+'">'+a.nombre+'</option>';}).join('');var _h=new Date();$('pm-m').value='';$('pm-c').value='';$('pm-dia').value=_h.getDate();$('pm-mes').value=_h.getMonth()+1;$('pm-ano').value=_h.getFullYear();const v=new Date();v.setMonth(v.getMonth()+1);$('pm-v').value=v.toISOString().split('T')[0];openM('m-p');}
 async function guardarPago(){

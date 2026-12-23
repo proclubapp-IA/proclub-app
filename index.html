@@ -1869,7 +1869,7 @@ function abrirNuevoCobro(){
   div.innerHTML='<div class="modal">'
     +'<div class="mh"><h2>Nuevo cobro pendiente</h2><button class="btn sm sec" id="cobro-x">&#x2715;</button></div>'
     +'<div class="mb s1">'
-    +'<div class="field"><label>Alumno *</label><select id="cobro-aid"><option value="">Seleccionar...</option>'+alumnosOpts+'</select></div>'
+    +'<div class="field"><label>Alumno *</label><input id="cobro-q" type="text" placeholder="Escribi el nombre para buscar..." autocomplete="off"><input id="cobro-aid" type="hidden" value=""><div id="cobro-sel" style="font-size:13px;color:var(--green);margin-top:6px;min-height:18px"></div><div id="cobro-res" style="max-height:180px;overflow-y:auto;margin-top:6px"></div></div>'
     +'<div class="field"><label>Descripcion</label><input id="cobro-desc" type="text" placeholder="2da cuota programa 3 meses"></div>'
     +'<div class="field"><label>Monto ($) *</label><input id="cobro-monto" type="number" inputmode="numeric" placeholder="50000"></div>'
     +'<div class="field"><label>Fecha de vencimiento *</label><input id="cobro-fecha" type="date" value="'+defStr+'"></div>'
@@ -1878,6 +1878,33 @@ function abrirNuevoCobro(){
     +'</div>';
   document.body.appendChild(div);
   document.getElementById('cobro-x').onclick=function(){div.remove();};
+  function cobroNorm(t){return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+  function cobroBuscar(){
+    var q=cobroNorm($('cobro-q').value).trim();
+    var box=$('cobro-res');
+    if(!q){box.innerHTML='<div style="font-size:12px;color:var(--text3)">Escribi parte del nombre o apellido</div>';return;}
+    var palabras=q.split(/\s+/);
+    var lista=alumnos.filter(function(a){var n=cobroNorm(a.nombre);return palabras.every(function(w){return n.indexOf(w)>=0;});});
+    lista.sort(function(x,y){return (x.estado==='activo'?0:1)-(y.estado==='activo'?0:1);});
+    var h='';
+    lista.slice(0,30).forEach(function(a){
+      h+='<div data-cid="'+a.id+'" style="padding:9px 10px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px;display:flex;justify-content:space-between"><span>'+a.nombre+'</span><span style="font-size:11px;color:var(--text3)">'+(a.estado==='activo'?(a.plan||''):'inactivo')+'</span></div>';
+    });
+    box.innerHTML=h||'<div style="font-size:12px;color:var(--text3)">No se encontro ningun alumno</div>';
+  }
+  $('cobro-q').addEventListener('input',cobroBuscar);
+  $('cobro-res').addEventListener('click',function(e){
+    var el=e.target;
+    while(el&&el!==this&&!(el.dataset&&el.dataset.cid)){el=el.parentNode;}
+    if(!el||el===this)return;
+    var id=el.dataset.cid;
+    var al=alumnos.find(function(x){return String(x.id)===String(id);});
+    $('cobro-aid').value=id;
+    $('cobro-sel').textContent='Seleccionado: '+(al?al.nombre:'');
+    $('cobro-q').value=al?al.nombre:'';
+    $('cobro-res').innerHTML='';
+  });
+  cobroBuscar();
   document.getElementById('cobro-cancel').onclick=function(){div.remove();};
   document.getElementById('cobro-save').onclick=async function(){
     var aid=parseInt($('cobro-aid').value)||null;
